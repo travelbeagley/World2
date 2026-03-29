@@ -1,0 +1,1787 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Draggable D3 Globe</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        overflow: hidden;
+        background: radial-gradient(circle at top, #1b3d64 0%, #061427 55%, #020914 100%);
+        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      }
+
+      main {
+        width: 100vw;
+        height: 100vh;
+        position: relative;
+      }
+
+      #globe {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: grab;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+
+      #globe.twin-layout {
+        cursor: default;
+      }
+
+      #globe:active {
+        cursor: grabbing;
+      }
+
+      .controls {
+        position: absolute;
+        top: 1rem;
+        right: 1rem;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0.5rem;
+      }
+
+      .controls-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.5rem;
+      }
+
+      .control-button {
+        border: 1px solid rgba(255, 255, 255, 0.38);
+        border-radius: 999px;
+        padding: 0.45rem 0.9rem;
+        background: rgba(4, 18, 36, 0.6);
+        color: #e9f5ff;
+        font-size: 0.9rem;
+        letter-spacing: 0.01em;
+        backdrop-filter: blur(6px);
+      }
+
+      .control-button[aria-pressed="true"] {
+        background: rgba(22, 73, 126, 0.82);
+        border-color: rgba(164, 214, 255, 0.8);
+        box-shadow: 0 0 0 1px rgba(133, 199, 255, 0.18) inset;
+      }
+
+      .country-label {
+        text-anchor: middle;
+        font-size: 0.6rem;
+        font-weight: 600;
+        pointer-events: none;
+        paint-order: stroke;
+        stroke-width: 1.7px;
+      }
+
+      .route-shadow {
+        fill: rgba(1, 8, 18, 0.26);
+        opacity: 0.95;
+        pointer-events: none;
+        filter: blur(3.5px);
+      }
+
+      .route-ribbon {
+        opacity: 0.95;
+        pointer-events: none;
+        filter: drop-shadow(0 5px 8px rgba(1, 8, 18, 0.24));
+      }
+
+      .route-dot {
+        stroke: rgba(255, 255, 255, 0.88);
+        stroke-width: 1.1px;
+      }
+
+      .route-label {
+        text-anchor: middle;
+        font-size: 0.96rem;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        pointer-events: none;
+        paint-order: stroke;
+        stroke: rgba(4, 15, 28, 0.92);
+        stroke-width: 3.4px;
+      }
+
+      .pole-shadow {
+        stroke: rgba(0, 0, 0, 0.28);
+        stroke-linecap: round;
+      }
+
+      .pole-rod {
+        stroke: #dfe8f1;
+        stroke-linecap: round;
+      }
+
+      .pole-cap {
+        fill: #f8fbff;
+        stroke: rgba(10, 20, 30, 0.35);
+        stroke-width: 1px;
+      }
+
+      .pole-tip {
+        fill: rgba(255, 255, 255, 0.92);
+        stroke: rgba(10, 20, 30, 0.38);
+        stroke-width: 1px;
+      }
+
+      @media print {
+        body {
+          overflow: visible;
+          background: #ffffff !important;
+        }
+
+        .controls {
+          display: none;
+        }
+      }
+
+      .select-panel {
+        min-width: 14rem;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-radius: 0.7rem;
+        background: rgba(4, 18, 36, 0.72);
+        backdrop-filter: blur(6px);
+        padding: 0.55rem;
+      }
+
+      .select-panel[hidden] {
+        display: none;
+      }
+
+      .select-title {
+        margin: 0 0 0.35rem;
+        color: #d9efff;
+        font-size: 0.8rem;
+      }
+
+      .select-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 0.35rem;
+      }
+
+      .select-toggle-all {
+        margin-bottom: 0.45rem;
+      }
+
+      .select-item {
+        width: 100%;
+        text-align: left;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: 0.45rem;
+        background: rgba(10, 27, 50, 0.62);
+        color: #f0f8ff;
+        padding: 0.35rem 0.5rem;
+        font-size: 0.82rem;
+      }
+
+      .select-item[aria-pressed="false"] {
+        opacity: 0.58;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="controls">
+        <button
+          id="controlsToggleButton"
+          class="control-button"
+          type="button"
+          aria-label="Show or hide all controls"
+          aria-pressed="false"
+        >
+          Hide Buttons
+        </button>
+        <div id="controlsContent">
+          <div class="controls-row">
+            <button id="styleButton" class="control-button" type="button" aria-label="Change globe style">
+              Style: Colour
+            </button>
+            <button
+              id="labelsButton"
+              class="control-button"
+              type="button"
+              aria-label="Toggle country labels"
+              aria-pressed="false"
+            >
+              Labels: Off
+            </button>
+            <button
+              id="oppositeButton"
+              class="control-button"
+              type="button"
+              aria-label="Toggle opposite globe overlay"
+              aria-pressed="false"
+            >
+              Opposite: Off
+            </button>
+            <button
+              id="twinButton"
+              class="control-button"
+              type="button"
+              aria-label="Toggle twin globe mode and pole option"
+              aria-pressed="false"
+            >
+              Twin: Off
+            </button>
+            <button
+              id="routesButton"
+              class="control-button"
+              type="button"
+              aria-label="Toggle Australian flight routes"
+              aria-pressed="false"
+            >
+              Flight Routes: Off
+            </button>
+            <button
+              id="fillButton"
+              class="control-button"
+              type="button"
+              aria-label="Toggle ally fill mode"
+              aria-pressed="false"
+            >
+              Fill: Off
+            </button>
+            <button
+              id="selectButton"
+              class="control-button"
+              type="button"
+              aria-label="Toggle select hide mode"
+              aria-pressed="false"
+            >
+              Select Hide: Off
+            </button>
+            <button id="printButton" class="control-button" type="button" aria-label="Print globe to PDF">
+              Print to PDF
+            </button>
+          </div>
+          <section id="selectPanel" class="select-panel" hidden>
+            <p class="select-title">Click to hide/show list items:</p>
+            <button id="selectToggleAllButton" class="select-item select-toggle-all" type="button" aria-pressed="true">
+              Hide All
+            </button>
+            <ul class="select-list">
+              <li><button class="select-item" data-group="africa" type="button" aria-pressed="true">Africa</button></li>
+              <li><button class="select-item" data-group="antarctica" type="button" aria-pressed="true">Antarctica</button></li>
+              <li><button class="select-item" data-group="middle-east" type="button" aria-pressed="true">Middle East</button></li>
+              <li><button class="select-item" data-group="china" type="button" aria-pressed="true">China</button></li>
+              <li><button class="select-item" data-group="asia" type="button" aria-pressed="true">Asia</button></li>
+              <li><button class="select-item" data-group="europe" type="button" aria-pressed="true">Europe</button></li>
+              <li><button class="select-item" data-group="north-america" type="button" aria-pressed="true">North America</button></li>
+              <li><button class="select-item" data-group="oceania" type="button" aria-pressed="true">Oceania</button></li>
+              <li><button class="select-item" data-group="south-america" type="button" aria-pressed="true">South America</button></li>
+              <li><button class="select-item" data-group="usa" type="button" aria-pressed="true">USA</button></li>
+              <li><button class="select-item" data-group="canada" type="button" aria-pressed="true">Canada</button></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <svg id="globe" aria-label="Draggable world globe"></svg>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+    <script>
+      const svg = d3.select("#globe");
+      const g = svg.append("g");
+      const controlsToggleButton = document.getElementById("controlsToggleButton");
+      const controlsContent = document.getElementById("controlsContent");
+      const styleButton = document.getElementById("styleButton");
+      const labelsButton = document.getElementById("labelsButton");
+      const oppositeButton = document.getElementById("oppositeButton");
+      const twinButton = document.getElementById("twinButton");
+      const routesButton = document.getElementById("routesButton");
+      const fillButton = document.getElementById("fillButton");
+      const selectButton = document.getElementById("selectButton");
+      const printButton = document.getElementById("printButton");
+      const selectPanel = document.getElementById("selectPanel");
+      const selectToggleAllButton = document.getElementById("selectToggleAllButton");
+      const selectItems = Array.from(document.querySelectorAll(".select-item[data-group]"));
+
+      const styleVariants = [
+        {
+          name: "Colour",
+          sphereFill: "#0b4e82",
+          sphereStroke: "#a7d8ff",
+          sphereStrokeOpacity: 0.72,
+          graticuleStroke: "rgba(203, 233, 255, 0.28)",
+          countriesFill: "rgba(66, 184, 131, 0.94)",
+          countriesStroke: "rgba(10, 36, 61, 0.9)",
+          shadowFill: "rgba(0, 0, 0, 0.14)",
+          bodyBackground: "radial-gradient(circle at top, #1b3d64 0%, #061427 55%, #020914 100%)",
+          labelFill: "#eff9ff",
+          labelStroke: "rgba(5, 20, 35, 0.95)",
+        },
+        {
+          name: "Greyscale",
+          sphereFill: "#7b8791",
+          sphereStroke: "#e8edf0",
+          sphereStrokeOpacity: 0.78,
+          graticuleStroke: "rgba(231, 237, 242, 0.28)",
+          countriesFill: "rgba(173, 180, 186, 0.95)",
+          countriesStroke: "rgba(52, 58, 64, 0.86)",
+          shadowFill: "rgba(0, 0, 0, 0.2)",
+          bodyBackground: "radial-gradient(circle at top, #43484f 0%, #1f2329 60%, #0d1015 100%)",
+          labelFill: "#f5f8fa",
+          labelStroke: "rgba(18, 21, 25, 0.9)",
+        },
+        {
+          name: "Transparent Water",
+          sphereFill: "rgba(111, 181, 240, 0.26)",
+          sphereStroke: "rgba(171, 224, 255, 0.88)",
+          sphereStrokeOpacity: 0.88,
+          graticuleStroke: "rgba(187, 232, 255, 0.33)",
+          countriesFill: "rgba(90, 187, 120, 0.9)",
+          countriesStroke: "rgba(13, 47, 35, 0.86)",
+          shadowFill: "rgba(0, 0, 0, 0.08)",
+          bodyBackground: "radial-gradient(circle at top, #0e2b4d 0%, #08192f 52%, #030b14 100%)",
+          labelFill: "#ecfbff",
+          labelStroke: "rgba(10, 31, 50, 0.95)",
+        },
+        {
+          name: "Realistic",
+          sphereFill: "#2f6ea0",
+          sphereStroke: "#cee6f7",
+          sphereStrokeOpacity: 0.8,
+          graticuleStroke: "rgba(229, 241, 255, 0.18)",
+          countriesFill: "#b5925c",
+          countriesStroke: "rgba(73, 54, 33, 0.82)",
+          shadowFill: "rgba(0, 0, 0, 0.16)",
+          bodyBackground: "radial-gradient(circle at top, #406a91 0%, #1d3247 57%, #0b1520 100%)",
+          labelFill: "#fff6df",
+          labelStroke: "rgba(41, 30, 18, 0.9)",
+        },
+      ];
+
+      let styleIndex = 0;
+      let width = 0;
+      let height = 0;
+      let baseScale = 0;
+      let zoomLevel = 1;
+      const labelModes = {
+        OFF: "off",
+        CODES: "codes",
+        FULL: "full",
+      };
+
+      let labelMode = labelModes.OFF;
+      const oppositeModes = {
+        OFF: "off",
+        ROTATE_180: "180",
+        ANTIPODE: "opposite",
+        INDEPENDENT: "independent",
+      };
+
+      let oppositeMode = oppositeModes.OFF;
+      const twinModes = {
+        OFF: "off",
+        ON: "on",
+        POLE: "pole",
+      };
+
+      let twinMode = twinModes.OFF;
+      const routeModes = {
+        OFF: "off",
+        MULTI: "multi",
+        FEW: "few",
+      };
+
+      let routeMode = routeModes.OFF;
+      let isFillModeEnabled = false;
+      let isSelectPanelVisible = false;
+      let areControlsVisible = true;
+      let independentOppositeRotation = [0, 0, 0];
+      let currentLayout = null;
+      let countriesData = { type: "FeatureCollection", features: [] };
+      const visibilityByGroup = {
+        africa: true,
+        antarctica: true,
+        "middle-east": true,
+        china: true,
+        asia: true,
+        europe: true,
+        "north-america": true,
+        oceania: true,
+        "south-america": true,
+        usa: true,
+        canada: true,
+      };
+
+      const EUROPE_CODES = new Set([
+        "ALB","AND","AUT","BEL","BGR","BIH","BLR","CHE","CYP","CZE","DEU","DNK","ESP","EST","FIN","FRA",
+        "GBR","GRC","HRV","HUN","IRL","ISL","ITA","LIE","LTU","LUX","LVA","MCO","MDA","MKD","MLT","MNE",
+        "NLD","NOR","POL","PRT","ROU","SMR","SRB","SVK","SVN","SWE","TUR","UKR","VAT","XKX",
+      ]);
+      const MIDDLE_EAST_CODES = new Set([
+        "ARM","AZE","BHR","GEO","IRN","IRQ","ISR","JOR","KWT","LBN","OMN","PSE","QAT","SAU","SYR","ARE","YEM",
+      ]);
+      const CHINA_CODES = new Set(["CHN"]);
+      const NATO_ALLY_CODES = new Set([
+        "ALB","BEL","BGR","CAN","HRV","CZE","DNK","EST","FIN","FRA","DEU","GRC","HUN","ISL","ITA","LVA","LTU",
+        "LUX","MNE","NLD","MKD","NOR","POL","PRT","ROU","SVK","SVN","ESP","SWE","TUR","GBR","USA",
+      ]);
+      const GOLD_FILL_CODES = new Set(["AUS", "KOR", "JPN", "CHE", "UKR"]);
+      const FILL_COLORS = {
+        navy: "#4f8fcf",
+        gold: "#d4af37",
+      };
+      const countryNames = new Map();
+      const countryCodes = new Map();
+      const australianFlightRoutesMulti = [
+        {
+          id: "sydney-los-angeles",
+          origin: "Sydney",
+          originCoords: [151.2093, -33.8688],
+          destination: "Los Angeles",
+          destinationCoords: [-118.2437, 34.0522],
+          durationMinutes: 13 * 60 + 50,
+          region: "USA",
+          color: "#0b1f3a",
+        },
+        {
+          id: "melbourne-new-york",
+          origin: "Melbourne",
+          originCoords: [144.9631, -37.8136],
+          destination: "New York",
+          destinationCoords: [-74.006, 40.7128],
+          durationMinutes: 22 * 60 + 55,
+          region: "USA",
+          color: "#0b1f3a",
+        },
+        {
+          id: "brisbane-orlando",
+          origin: "Brisbane",
+          originCoords: [153.0251, -27.4698],
+          destination: "Orlando",
+          destinationCoords: [-81.3792, 28.5383],
+          durationMinutes: 23 * 60 + 10,
+          region: "USA",
+          color: "#0b1f3a",
+        },
+        {
+          id: "brisbane-vancouver",
+          origin: "Brisbane",
+          originCoords: [153.0251, -27.4698],
+          destination: "Vancouver",
+          destinationCoords: [-123.1207, 49.2827],
+          durationMinutes: 14 * 60 + 20,
+          region: "Canada",
+          color: "#7a1f1f",
+        },
+        {
+          id: "sydney-toronto",
+          origin: "Sydney",
+          originCoords: [151.2093, -33.8688],
+          destination: "Toronto",
+          destinationCoords: [-79.3832, 43.6532],
+          durationMinutes: 22 * 60 + 40,
+          region: "Canada",
+          color: "#7a1f1f",
+        },
+        {
+          id: "sydney-london",
+          origin: "Sydney",
+          originCoords: [151.2093, -33.8688],
+          destination: "London",
+          destinationCoords: [-0.1276, 51.5072],
+          durationMinutes: 21 * 60 + 45,
+          region: "Europe",
+          color: "#ffb703",
+        },
+        {
+          id: "perth-paris",
+          origin: "Perth",
+          originCoords: [115.8605, -31.9505],
+          destination: "Paris",
+          destinationCoords: [2.3522, 48.8566],
+          durationMinutes: 19 * 60 + 20,
+          region: "Europe",
+          color: "#ffb703",
+        },
+        {
+          id: "brisbane-frankfurt",
+          origin: "Brisbane",
+          originCoords: [153.0251, -27.4698],
+          destination: "Frankfurt",
+          destinationCoords: [8.6821, 50.1109],
+          durationMinutes: 22 * 60,
+          region: "Europe",
+          color: "#ffb703",
+        },
+        {
+          id: "sydney-oslo",
+          origin: "Sydney",
+          originCoords: [151.2093, -33.8688],
+          destination: "Oslo",
+          destinationCoords: [10.7522, 59.9139],
+          durationMinutes: 23 * 60 + 5,
+          region: "Europe",
+          color: "#ffb703",
+        },
+        {
+          id: "melbourne-milan",
+          origin: "Melbourne",
+          originCoords: [144.9631, -37.8136],
+          destination: "Milan",
+          destinationCoords: [9.19, 45.4642],
+          durationMinutes: 21 * 60 + 35,
+          region: "Europe",
+          color: "#ffb703",
+        },
+        {
+          id: "sydney-tokyo",
+          origin: "Sydney",
+          originCoords: [151.2093, -33.8688],
+          destination: "Tokyo",
+          destinationCoords: [139.6917, 35.6895],
+          durationMinutes: 9 * 60 + 35,
+          region: "Asia",
+          color: "#2a9d4b",
+        },
+        {
+          id: "brisbane-seoul",
+          origin: "Brisbane",
+          originCoords: [153.0251, -27.4698],
+          destination: "Seoul",
+          destinationCoords: [126.978, 37.5665],
+          durationMinutes: 10 * 60 + 15,
+          region: "Asia",
+          color: "#2a9d4b",
+        },
+        {
+          id: "perth-singapore",
+          origin: "Perth",
+          originCoords: [115.8605, -31.9505],
+          destination: "Singapore",
+          destinationCoords: [103.8198, 1.3521],
+          durationMinutes: 5 * 60 + 25,
+          region: "Asia",
+          color: "#2a9d4b",
+        },
+      ].map((route) => ({
+        ...route,
+        duration: `${Math.ceil(route.durationMinutes / 60)}h`,
+        showDestinationCircle: true,
+        showLabel: true,
+      }));
+
+      const AUSTRALIA_CENTER = [134.5, -25.7];
+      const australianFlightRoutesFew = [
+        {
+          id: "australia-usa-centre",
+          origin: "Australia",
+          originCoords: AUSTRALIA_CENTER,
+          destination: "USA",
+          destinationCoords: [-98.35, 39.5],
+          region: "USA",
+          color: "#0b1f3a",
+        },
+        {
+          id: "australia-canada-centre",
+          origin: "Australia",
+          originCoords: AUSTRALIA_CENTER,
+          destination: "Canada",
+          destinationCoords: [-106.35, 56.13],
+          region: "Canada",
+          color: "#c62828",
+        },
+        {
+          id: "australia-germany-centre",
+          origin: "Australia",
+          originCoords: AUSTRALIA_CENTER,
+          destination: "Germany",
+          destinationCoords: [10.45, 51.16],
+          region: "Europe",
+          color: "#d4af37",
+        },
+        {
+          id: "australia-new-zealand-centre",
+          origin: "Australia",
+          originCoords: AUSTRALIA_CENTER,
+          destination: "New Zealand",
+          destinationCoords: [172.5, -41.3],
+          region: "Oceania",
+          color: "#454545",
+        },
+        {
+          id: "australia-japan-centre",
+          origin: "Australia",
+          originCoords: AUSTRALIA_CENTER,
+          destination: "Japan",
+          destinationCoords: [138.25, 36.2],
+          region: "Asia",
+          color: "#ffffff",
+        },
+        {
+          id: "australia-seoul-centre",
+          origin: "Australia",
+          originCoords: AUSTRALIA_CENTER,
+          destination: "Seoul",
+          destinationCoords: [126.978, 37.5665],
+          region: "Asia",
+          color: "#7e57c2",
+        },
+      ].map((route) => ({
+        ...route,
+        showDestinationCircle: false,
+        showLabel: false,
+      }));
+
+      function updateSelectToggleAllButton() {
+        const allVisible = Object.values(visibilityByGroup).every(Boolean);
+        selectToggleAllButton.textContent = allVisible ? "Hide All" : "Show All";
+        selectToggleAllButton.setAttribute("aria-pressed", allVisible ? "true" : "false");
+      }
+
+      function setAllVisibility(isVisible) {
+        Object.keys(visibilityByGroup).forEach((group) => {
+          visibilityByGroup[group] = isVisible;
+        });
+
+        selectItems.forEach((item) => {
+          item.setAttribute("aria-pressed", isVisible ? "true" : "false");
+        });
+
+        updateSelectToggleAllButton();
+      }
+
+      const projection = d3.geoOrthographic().clipAngle(90).precision(0.4);
+      const overlayProjection = d3.geoOrthographic().clipAngle(90).precision(0.4);
+      const oppositeProjection = d3.geoOrthographic().clipAngle(90).precision(0.4);
+      const path = d3.geoPath(projection);
+      const overlayPath = d3.geoPath(overlayProjection);
+      const oppositePath = d3.geoPath(oppositeProjection);
+
+      const routesOverlayLayer = g.append("g").attr("class", "routes-overlay-layer");
+
+      function getActiveRoutes() {
+        if (routeMode === routeModes.MULTI) {
+          return australianFlightRoutesMulti;
+        }
+
+        if (routeMode === routeModes.FEW) {
+          return australianFlightRoutesFew;
+        }
+
+        return [];
+      }
+
+      function createGlobeLayer(layerClass) {
+        const layer = g.append("g").attr("class", layerClass);
+        const layerKey = layerClass.split(" ").pop();
+        return {
+          layer,
+          shadow: layer.append("circle").lower(),
+          sphere: layer.append("path").datum({ type: "Sphere" }).attr("stroke-width", 1.1),
+          graticule: layer.append("path").datum(d3.geoGraticule10()).attr("fill", "none").attr("stroke-width", 0.45),
+          countriesGroup: layer.append("g").attr("class", "countries-group"),
+          overlayPath: layer
+            .append("path")
+            .attr("fill", "rgba(0, 0, 0, 0.3)")
+            .attr("stroke", "none")
+            .attr("display", "none"),
+          overlayCountriesGroup: layer
+            .append("g")
+            .attr("class", "overlay-countries-group")
+            .attr("display", "none"),
+          poleGroup: (() => {
+            const poleGroup = layer.append("g").attr("class", "pole-group").attr("display", "none");
+            ["start", "end"].forEach((segment) => {
+              poleGroup.append("line").attr("class", `pole-shadow pole-shadow-${segment}`);
+              poleGroup.append("line").attr("class", `pole-rod pole-rod-${segment}`);
+              poleGroup.append("circle").attr("class", `pole-cap pole-cap-${segment}`);
+              poleGroup.append("circle").attr("class", `pole-tip pole-tip-${segment}`);
+            });
+            return poleGroup;
+          })(),
+          labelsGroup: layer.append("g"),
+          routesGroup: routesOverlayLayer.append("g").attr("class", `routes-group ${layerKey}`),
+          routeLabelsGroup: routesOverlayLayer.append("g").attr("class", `route-labels-group ${layerKey}`),
+        };
+      }
+
+      const primaryLayer = createGlobeLayer("globe-layer globe-primary");
+      const secondaryLayer = createGlobeLayer("globe-layer globe-secondary");
+
+      function get180Rotation([lambda = 0, phi = 0, gamma = 0]) {
+        return [lambda + 180, phi, gamma];
+      }
+
+      function getAntipodeRotation([lambda = 0, phi = 0, gamma = 0]) {
+        return [lambda + 180, -phi, gamma];
+      }
+
+      function resolveOppositeRotation(baseRotation) {
+        if (oppositeMode === oppositeModes.INDEPENDENT) {
+          return independentOppositeRotation;
+        }
+
+        if (oppositeMode === oppositeModes.ROTATE_180) {
+          return get180Rotation(baseRotation);
+        }
+
+        return getAntipodeRotation(baseRotation);
+      }
+
+      function isTwinModeActive() {
+        return twinMode !== twinModes.OFF;
+      }
+
+      function isPoleModeActive() {
+        return twinMode === twinModes.POLE;
+      }
+
+      function getDragTarget(x, y) {
+        if (!currentLayout) {
+          return "primary";
+        }
+
+        const scale = baseScale * zoomLevel;
+        const maxDistance = scale;
+        const primaryDistance = Math.hypot(x - currentLayout.primaryCenter[0], y - currentLayout.primaryCenter[1]);
+        const secondaryDistance = currentLayout.secondaryCenter
+          ? Math.hypot(x - currentLayout.secondaryCenter[0], y - currentLayout.secondaryCenter[1])
+          : Number.POSITIVE_INFINITY;
+
+        if (isTwinModeActive() && secondaryDistance <= maxDistance && secondaryDistance < primaryDistance) {
+          return "secondary";
+        }
+
+        if (primaryDistance <= maxDistance) {
+          return "primary";
+        }
+
+        if (isTwinModeActive() && secondaryDistance <= maxDistance) {
+          return "secondary";
+        }
+
+        return "primary";
+      }
+
+      function getLayoutConfig() {
+        if (!isTwinModeActive()) {
+          return {
+            primaryCenter: [width / 2, height / 2],
+            secondaryCenter: null,
+            radiusBase: Math.min(width, height),
+          };
+        }
+
+        const isWide = width >= height;
+        if (isWide) {
+          return {
+            primaryCenter: [width * 0.25, height * 0.5],
+            secondaryCenter: [width * 0.75, height * 0.5],
+            radiusBase: Math.min(width * 0.5, height),
+          };
+        }
+
+        return {
+          primaryCenter: [width * 0.5, height * 0.25],
+          secondaryCenter: [width * 0.5, height * 0.75],
+          radiusBase: Math.min(width, height * 0.5),
+        };
+      }
+
+      function setLayerVisibility(layer, isVisible) {
+        const display = isVisible ? "inline" : "none";
+        layer.layer.attr("display", display);
+        layer.routesGroup.attr("display", display);
+        layer.routeLabelsGroup.attr("display", display);
+      }
+
+      function updateLayerFrame(layer, projectionForLayer, center, scale) {
+        if (!center) {
+          return;
+        }
+
+        projectionForLayer.scale(scale).translate(center);
+        layer.shadow
+          .attr("cx", center[0] + scale * 0.02)
+          .attr("cy", center[1] + scale * 0.03)
+          .attr("r", scale);
+      }
+
+      function resizeGlobe() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        svg.attr("viewBox", `0 0 ${width} ${height}`);
+
+        const layout = getLayoutConfig();
+        currentLayout = layout;
+        baseScale = layout.radiusBase * 0.43;
+        const scale = baseScale * zoomLevel;
+        const oppositeCenter = layout.secondaryCenter || layout.primaryCenter;
+
+        updateLayerFrame(primaryLayer, projection, layout.primaryCenter, scale);
+        updateLayerFrame(primaryLayer, overlayProjection, layout.primaryCenter, scale);
+        updateLayerFrame(secondaryLayer, oppositeProjection, oppositeCenter, scale);
+
+        render();
+      }
+
+      function applyStyle(index) {
+        const style = styleVariants[index];
+
+        [primaryLayer, secondaryLayer].forEach((layer) => {
+          layer.sphere
+            .attr("fill", style.sphereFill)
+            .attr("stroke", style.sphereStroke)
+            .attr("stroke-opacity", style.sphereStrokeOpacity);
+
+          layer.graticule.attr("stroke", style.graticuleStroke);
+          layer.countriesGroup
+            .selectAll("path.country-shape")
+            .attr("fill", (feature) => getCountryFill(feature, style))
+            .attr("stroke", style.countriesStroke);
+          layer.overlayCountriesGroup
+            .selectAll("path.country-shape")
+            .attr("fill", (feature) => getOverlayCountryFill(feature, style))
+            .attr("stroke", "rgba(17, 25, 34, 0.92)");
+          layer.labelsGroup
+            .selectAll("text")
+            .attr("fill", style.labelFill)
+            .attr("stroke", style.labelStroke);
+          layer.shadow.attr("fill", style.shadowFill);
+        });
+
+        document.body.style.background = style.bodyBackground;
+        styleButton.textContent = `Style: ${style.name}`;
+      }
+
+      function getCountryFill(feature, style = styleVariants[styleIndex]) {
+        if (!isFillModeEnabled) {
+          return style.countriesFill;
+        }
+
+        const code = feature?.properties?.code;
+        if (GOLD_FILL_CODES.has(code)) {
+          return FILL_COLORS.gold;
+        }
+
+        if (NATO_ALLY_CODES.has(code)) {
+          return FILL_COLORS.navy;
+        }
+
+        return style.countriesFill;
+      }
+
+      function getOverlayCountryFill(feature, style = styleVariants[styleIndex]) {
+        if (!isFillModeEnabled) {
+          return "rgba(190, 214, 235, 0.52)";
+        }
+
+        return getCountryFill(feature, style);
+      }
+
+      function renderCountries(layer, visibleFeatures, pathGenerator, options = {}) {
+        const { isOverlay = false } = options;
+        const style = styleVariants[styleIndex];
+        const group = isOverlay ? layer.overlayCountriesGroup : layer.countriesGroup;
+        const stroke = isOverlay ? "rgba(17, 25, 34, 0.92)" : style.countriesStroke;
+        const fillAccessor = isOverlay
+          ? (feature) => getOverlayCountryFill(feature, style)
+          : (feature) => getCountryFill(feature, style);
+        const strokeWidth = isOverlay ? 0.9 : 0.45;
+
+        group
+          .selectAll("path.country-shape")
+          .data(visibleFeatures, (feature) => String(feature.id ?? feature.properties?.code ?? ""))
+          .join("path")
+          .attr("class", "country-shape")
+          .attr("d", pathGenerator)
+          .attr("fill", fillAccessor)
+          .attr("stroke", stroke)
+          .attr("stroke-width", strokeWidth);
+      }
+
+      function isLocationVisible(projectionForLayer, [longitude, latitude]) {
+        const [rotationLongitude = 0, rotationLatitude = 0] = projectionForLayer.rotate();
+        const center = [-rotationLongitude, -rotationLatitude];
+        return d3.geoDistance([longitude, latitude], center) <= Math.PI / 2;
+      }
+
+      function getQuadraticCurve(originPoint, destinationPoint, projectionForLayer) {
+        const dx = destinationPoint[0] - originPoint[0];
+        const dy = destinationPoint[1] - originPoint[1];
+        const distance = Math.hypot(dx, dy) || 1;
+        const midpoint = [(originPoint[0] + destinationPoint[0]) / 2, (originPoint[1] + destinationPoint[1]) / 2];
+        const perpendicular = [-dy / distance, dx / distance];
+        const arcHeight = Math.max(28, Math.min(110, distance * 0.24));
+        const [centerX, centerY] = projectionForLayer.translate();
+        const controlCandidates = [
+          [midpoint[0] + perpendicular[0] * arcHeight, midpoint[1] + perpendicular[1] * arcHeight],
+          [midpoint[0] - perpendicular[0] * arcHeight, midpoint[1] - perpendicular[1] * arcHeight],
+        ];
+        const controlPoint = controlCandidates.sort(
+          (first, second) =>
+            Math.hypot(second[0] - centerX, second[1] - centerY) -
+            Math.hypot(first[0] - centerX, first[1] - centerY)
+        )[0];
+        const labelPoint = [
+          0.25 * originPoint[0] + 0.5 * controlPoint[0] + 0.25 * destinationPoint[0],
+          0.25 * originPoint[1] + 0.5 * controlPoint[1] + 0.25 * destinationPoint[1],
+        ];
+
+        return {
+          path: `M ${originPoint[0]} ${originPoint[1]} Q ${controlPoint[0]} ${controlPoint[1]} ${destinationPoint[0]} ${destinationPoint[1]}`,
+          controlPoint,
+          labelPoint,
+        };
+      }
+
+      function getQuadraticPoint(originPoint, controlPoint, destinationPoint, t) {
+        const mt = 1 - t;
+        return [
+          mt * mt * originPoint[0] + 2 * mt * t * controlPoint[0] + t * t * destinationPoint[0],
+          mt * mt * originPoint[1] + 2 * mt * t * controlPoint[1] + t * t * destinationPoint[1],
+        ];
+      }
+
+      function getQuadraticTangent(originPoint, controlPoint, destinationPoint, t) {
+        return [
+          2 * (1 - t) * (controlPoint[0] - originPoint[0]) + 2 * t * (destinationPoint[0] - controlPoint[0]),
+          2 * (1 - t) * (controlPoint[1] - originPoint[1]) + 2 * t * (destinationPoint[1] - controlPoint[1]),
+        ];
+      }
+
+      function buildRibbonPath(curve, options = {}) {
+        const { width = 8, taperStart = 0.5, taperEnd = 0.2, arrowLength = 18, arrowWidth = 14 } = options;
+        const sampleCount = 26;
+        const leftPoints = [];
+        const rightPoints = [];
+
+        for (let index = 0; index <= sampleCount; index += 1) {
+          const t = index / sampleCount;
+          const point = getQuadraticPoint(curve.originPoint, curve.controlPoint, curve.destinationPoint, t);
+          const tangent = getQuadraticTangent(curve.originPoint, curve.controlPoint, curve.destinationPoint, t);
+          const tangentLength = Math.hypot(tangent[0], tangent[1]) || 1;
+          const normal = [-tangent[1] / tangentLength, tangent[0] / tangentLength];
+          const taper = taperStart + (1 - Math.abs(0.5 - t) * 2) * (1 - taperStart - taperEnd) + t * taperEnd;
+          const halfWidth = width * taper;
+          leftPoints.push([point[0] + normal[0] * halfWidth, point[1] + normal[1] * halfWidth]);
+          rightPoints.push([point[0] - normal[0] * halfWidth, point[1] - normal[1] * halfWidth]);
+        }
+
+        const tipBasePoint = getQuadraticPoint(curve.originPoint, curve.controlPoint, curve.destinationPoint, 0.93);
+        const tipTangent = getQuadraticTangent(curve.originPoint, curve.controlPoint, curve.destinationPoint, 0.98);
+        const tipTangentLength = Math.hypot(tipTangent[0], tipTangent[1]) || 1;
+        const tipDirection = [tipTangent[0] / tipTangentLength, tipTangent[1] / tipTangentLength];
+        const tipNormal = [-tipDirection[1], tipDirection[0]];
+        const arrowBaseLeft = [
+          tipBasePoint[0] + tipNormal[0] * (arrowWidth / 2),
+          tipBasePoint[1] + tipNormal[1] * (arrowWidth / 2),
+        ];
+        const arrowBaseRight = [
+          tipBasePoint[0] - tipNormal[0] * (arrowWidth / 2),
+          tipBasePoint[1] - tipNormal[1] * (arrowWidth / 2),
+        ];
+        const arrowTip = [
+          curve.destinationPoint[0] + tipDirection[0] * arrowLength,
+          curve.destinationPoint[1] + tipDirection[1] * arrowLength,
+        ];
+
+        const polygon = [
+          ...leftPoints.slice(0, -1),
+          arrowBaseLeft,
+          arrowTip,
+          arrowBaseRight,
+          ...rightPoints.slice(0, -1).reverse(),
+        ];
+
+        return `M ${polygon.map((point) => `${point[0]} ${point[1]}`).join(" L ")} Z`;
+      }
+
+      function getRoutePlacement(route, projectionForLayer, oppositeProjectionForLayer, layerRole) {
+        const isOriginVisible = isLocationVisible(projectionForLayer, route.originCoords);
+        const isDestinationVisible = isLocationVisible(projectionForLayer, route.destinationCoords);
+
+        if (!isTwinModeActive()) {
+          if (!isOriginVisible || !isDestinationVisible) {
+            return null;
+          }
+
+          return {
+            originPoint: projectionForLayer(route.originCoords),
+            destinationPoint: projectionForLayer(route.destinationCoords),
+            curveProjection: projectionForLayer,
+          };
+        }
+
+        if (!oppositeProjectionForLayer) {
+          return null;
+        }
+
+        const isOriginVisibleOnOpposite = isLocationVisible(oppositeProjectionForLayer, route.originCoords);
+        const isDestinationVisibleOnOpposite = isLocationVisible(oppositeProjectionForLayer, route.destinationCoords);
+
+        if (isOriginVisible && isDestinationVisible) {
+          return layerRole === "primary"
+            ? {
+                originPoint: projectionForLayer(route.originCoords),
+                destinationPoint: projectionForLayer(route.destinationCoords),
+                curveProjection: projectionForLayer,
+              }
+            : null;
+        }
+
+        if (isOriginVisibleOnOpposite && isDestinationVisibleOnOpposite) {
+          return layerRole === "secondary"
+            ? {
+                originPoint: projectionForLayer(route.originCoords),
+                destinationPoint: projectionForLayer(route.destinationCoords),
+                curveProjection: projectionForLayer,
+              }
+            : null;
+        }
+
+        if (layerRole === "primary" && isOriginVisible && isDestinationVisibleOnOpposite) {
+          return {
+            originPoint: projectionForLayer(route.originCoords),
+            destinationPoint: oppositeProjectionForLayer(route.destinationCoords),
+            curveProjection: projectionForLayer,
+          };
+        }
+
+        if (layerRole === "primary" && isDestinationVisible && isOriginVisibleOnOpposite) {
+          return {
+            originPoint: oppositeProjectionForLayer(route.originCoords),
+            destinationPoint: projectionForLayer(route.destinationCoords),
+            curveProjection: projectionForLayer,
+          };
+        }
+
+        return null;
+      }
+
+      function renderRoutes(layer, projectionForLayer, oppositeProjectionForLayer = null, options = {}) {
+        const { layerRole = "primary" } = options;
+        const activeRoutes = getActiveRoutes();
+        const routeItems = layer.routesGroup
+          .selectAll("g.route-item")
+          .data(activeRoutes, (route) => route.id)
+          .join((enter) => {
+            const routeGroup = enter.append("g").attr("class", "route-item");
+            routeGroup.append("path").attr("class", "route-shadow");
+            routeGroup.append("path").attr("class", "route-ribbon");
+            routeGroup.append("circle").attr("class", "route-dot route-origin").attr("r", 3.5);
+            routeGroup.append("circle").attr("class", "route-dot route-destination").attr("r", 3.5);
+            return routeGroup;
+          });
+
+        const routeLabels = layer.routeLabelsGroup
+          .selectAll("text.route-label")
+          .data(activeRoutes, (route) => route.id)
+          .join("text")
+          .attr("class", "route-label");
+
+        routeItems.each(function (route) {
+          const routeGroup = d3.select(this);
+          const label = routeLabels.filter((labelRoute) => labelRoute.id === route.id);
+          const routePlacement = getRoutePlacement(route, projectionForLayer, oppositeProjectionForLayer, layerRole);
+          const originPoint = routePlacement?.originPoint;
+          const destinationPoint = routePlacement?.destinationPoint;
+
+          if (routeMode === routeModes.OFF || !originPoint || !destinationPoint) {
+            routeGroup.attr("display", "none");
+            label.attr("display", "none");
+            return;
+          }
+
+          const curve = getQuadraticCurve(originPoint, destinationPoint, routePlacement.curveProjection);
+          const ribbonPath = buildRibbonPath(
+            {
+              ...curve,
+              originPoint,
+              destinationPoint,
+            },
+            routeMode === routeModes.FEW
+              ? { width: 9.5, taperStart: 0.45, taperEnd: 0.12, arrowLength: 18, arrowWidth: 16 }
+              : { width: 7.2, taperStart: 0.5, taperEnd: 0.18, arrowLength: 14, arrowWidth: 12 }
+          );
+          const shadowPath = buildRibbonPath(
+            {
+              ...curve,
+              originPoint: [originPoint[0] + 4, originPoint[1] + 5],
+              controlPoint: [curve.controlPoint[0] + 4, curve.controlPoint[1] + 5],
+              destinationPoint: [destinationPoint[0] + 4, destinationPoint[1] + 5],
+            },
+            routeMode === routeModes.FEW
+              ? { width: 9.8, taperStart: 0.46, taperEnd: 0.14, arrowLength: 17, arrowWidth: 16 }
+              : { width: 7.5, taperStart: 0.52, taperEnd: 0.19, arrowLength: 13, arrowWidth: 12 }
+          );
+
+          routeGroup.attr("display", "inline");
+          routeGroup.select(".route-shadow").attr("d", shadowPath);
+          routeGroup.select(".route-ribbon").attr("d", ribbonPath).attr("fill", route.color);
+          routeGroup
+            .select(".route-origin")
+            .attr("cx", originPoint[0])
+            .attr("cy", originPoint[1])
+            .attr("fill", route.color);
+          routeGroup
+            .select(".route-destination")
+            .attr("display", route.showDestinationCircle ? "inline" : "none")
+            .attr("cx", destinationPoint[0])
+            .attr("cy", destinationPoint[1])
+            .attr("fill", route.color);
+
+          if (route.showLabel) {
+            label
+              .attr("display", "inline")
+              .attr("x", curve.labelPoint[0])
+              .attr("y", curve.labelPoint[1])
+              .attr("fill", route.color)
+              .text(route.duration);
+          } else {
+            label.attr("display", "none");
+          }
+        });
+      }
+
+      function renderPole(layer, projectionForLayer, layerRole) {
+        if (!isTwinModeActive() || !isPoleModeActive() || !currentLayout?.secondaryCenter) {
+          layer.poleGroup.attr("display", "none");
+          return;
+        }
+
+        const [centerX, centerY] = projectionForLayer.translate();
+        const radius = projectionForLayer.scale();
+        const rodWidth = Math.max(4, radius * 0.035);
+        const capRadius = rodWidth * 0.62;
+        const tipRadius = rodWidth * 0.38;
+        const overlap = Math.max(rodWidth * 0.7, radius * 0.018);
+        const extension = Math.max(radius * 0.28, rodWidth * 2.6);
+        const segmentDirections =
+          layerRole === "primary"
+            ? [{ key: "start", direction: [-1, -1] }]
+            : [{ key: "end", direction: [1, 1] }];
+
+        layer.poleGroup.attr("display", "inline");
+        ["start", "end"].forEach((key) => {
+          const matchingSegment = segmentDirections.find((segment) => segment.key === key);
+          if (!matchingSegment) {
+            layer.poleGroup.select(`.pole-shadow-${key}`).attr("display", "none");
+            layer.poleGroup.select(`.pole-rod-${key}`).attr("display", "none");
+            layer.poleGroup.select(`.pole-cap-${key}`).attr("display", "none");
+            layer.poleGroup.select(`.pole-tip-${key}`).attr("display", "none");
+            return;
+          }
+
+          const directionLength = Math.hypot(
+            matchingSegment.direction[0],
+            matchingSegment.direction[1]
+          ) || 1;
+          const unitDirection = [
+            matchingSegment.direction[0] / directionLength,
+            matchingSegment.direction[1] / directionLength,
+          ];
+          const outerPoint = [
+            centerX + unitDirection[0] * (radius + extension),
+            centerY + unitDirection[1] * (radius + extension),
+          ];
+          const edgePoint = [
+            centerX + unitDirection[0] * (radius - overlap),
+            centerY + unitDirection[1] * (radius - overlap),
+          ];
+
+          layer.poleGroup
+            .select(`.pole-shadow-${key}`)
+            .attr("display", "inline")
+            .attr("x1", outerPoint[0] + rodWidth * 0.25)
+            .attr("y1", outerPoint[1] + rodWidth * 0.35)
+            .attr("x2", edgePoint[0] + rodWidth * 0.25)
+            .attr("y2", edgePoint[1] + rodWidth * 0.35)
+            .attr("stroke-width", rodWidth + 2.4);
+          layer.poleGroup
+            .select(`.pole-rod-${key}`)
+            .attr("display", "inline")
+            .attr("x1", outerPoint[0])
+            .attr("y1", outerPoint[1])
+            .attr("x2", edgePoint[0])
+            .attr("y2", edgePoint[1])
+            .attr("stroke-width", rodWidth);
+          layer.poleGroup
+            .select(`.pole-cap-${key}`)
+            .attr("display", "inline")
+            .attr("cx", outerPoint[0])
+            .attr("cy", outerPoint[1])
+            .attr("r", capRadius);
+          layer.poleGroup
+            .select(`.pole-tip-${key}`)
+            .attr("display", "inline")
+            .attr("cx", edgePoint[0])
+            .attr("cy", edgePoint[1])
+            .attr("r", tipRadius);
+        });
+      }
+
+      function renderLabels(layer, projectionForLayer, visibleFeatures) {
+        layer.labelsGroup
+          .selectAll("text")
+          .text((feature) => {
+            if (labelMode === labelModes.FULL) {
+              return feature.properties.name;
+            }
+
+            return feature.properties.code;
+          })
+          .attr("display", (feature) => {
+            if (labelMode === labelModes.OFF) {
+              return "none";
+            }
+
+            if (!visibleFeatures.includes(feature)) {
+              return "none";
+            }
+
+            const centroid = d3.geoCentroid(feature);
+            const point = projectionForLayer(centroid);
+
+            if (!point) {
+              return "none";
+            }
+
+            return "inline";
+          })
+          .attr("transform", (feature) => {
+            const point = projectionForLayer(d3.geoCentroid(feature));
+            return point ? `translate(${point[0]}, ${point[1]})` : "translate(-9999, -9999)";
+          });
+      }
+
+      function render() {
+        const baseRotation = projection.rotate();
+        const oppositeRotation = resolveOppositeRotation(baseRotation);
+
+        overlayProjection.rotate(oppositeRotation);
+        oppositeProjection.rotate(oppositeRotation);
+
+        const visibleFeatures = countriesData.features.filter((feature) => {
+          const continentGroup = feature.properties.continentGroup;
+          if (continentGroup && !visibilityByGroup[continentGroup]) {
+            return false;
+          }
+
+          if (feature.properties.isUSA) {
+            return visibilityByGroup.usa;
+          }
+
+          if (feature.properties.isCanada) {
+            return visibilityByGroup.canada;
+          }
+
+          if (feature.properties.isEurope) {
+            return visibilityByGroup.europe;
+          }
+
+          return true;
+        });
+
+        const visibleCollection = {
+          type: "FeatureCollection",
+          features: visibleFeatures,
+        };
+
+        setLayerVisibility(primaryLayer, true);
+        setLayerVisibility(secondaryLayer, isTwinModeActive());
+
+        primaryLayer.sphere.attr("d", path);
+        primaryLayer.graticule.attr("d", path);
+        renderCountries(primaryLayer, visibleFeatures, path);
+        const showSingleHemisphereOpposite = !isTwinModeActive() && oppositeMode !== oppositeModes.OFF;
+        primaryLayer.overlayPath
+          .datum(visibleCollection)
+          .attr("d", overlayPath)
+          .attr("display", showSingleHemisphereOpposite ? "inline" : "none");
+        primaryLayer.overlayCountriesGroup.attr("display", showSingleHemisphereOpposite ? "inline" : "none");
+        renderCountries(primaryLayer, visibleFeatures, overlayPath, { isOverlay: true });
+
+        if (isTwinModeActive()) {
+          secondaryLayer.sphere.attr("d", oppositePath);
+          secondaryLayer.graticule.attr("d", oppositePath);
+          renderCountries(secondaryLayer, visibleFeatures, oppositePath);
+          secondaryLayer.overlayPath.attr("display", "none");
+          secondaryLayer.overlayCountriesGroup.attr("display", "none");
+        } else {
+          secondaryLayer.overlayCountriesGroup.attr("display", "none");
+        }
+
+        renderPole(primaryLayer, projection, "primary");
+        renderPole(secondaryLayer, oppositeProjection, "secondary");
+        renderRoutes(primaryLayer, projection, oppositeProjection, { layerRole: "primary" });
+        renderRoutes(secondaryLayer, oppositeProjection, projection, { layerRole: "secondary" });
+        renderLabels(primaryLayer, projection, visibleFeatures);
+        renderLabels(secondaryLayer, oppositeProjection, visibleFeatures);
+        routesOverlayLayer.raise();
+      }
+
+      async function loadFirstAvailableJson(urls) {
+        let lastError = null;
+
+        for (const url of urls) {
+          try {
+            const data = await d3.json(url);
+            if (data) {
+              return data;
+            }
+          } catch (error) {
+            lastError = error;
+          }
+        }
+
+        throw lastError || new Error("Unable to load world TopoJSON data.");
+      }
+
+      async function loadFirstAvailableTsv(urls) {
+        let lastError = null;
+
+        for (const url of urls) {
+          try {
+            const data = await d3.tsv(url);
+            if (data) {
+              return data;
+            }
+          } catch (error) {
+            lastError = error;
+          }
+        }
+
+        throw lastError || new Error("Unable to load world country names data.");
+      }
+
+      function normalizeAlpha3(value) {
+        const normalized = String(value ?? "").toUpperCase().replace(/[^A-Z]/g, "");
+        return normalized.length === 3 ? normalized : "";
+      }
+
+      function detectContinentByCentroid(feature, code) {
+        if (EUROPE_CODES.has(code)) {
+          return "europe";
+        }
+
+        if (CHINA_CODES.has(code)) {
+          return "china";
+        }
+
+        if (MIDDLE_EAST_CODES.has(code)) {
+          return "middle-east";
+        }
+
+        const [longitude = 0, latitude = 0] = d3.geoCentroid(feature);
+
+        if (latitude <= -60) {
+          return "antarctica";
+        }
+
+        if (latitude >= 12 && longitude >= -170 && longitude <= -15) {
+          return "north-america";
+        }
+
+        if (latitude < 12 && longitude >= -92 && longitude <= -30) {
+          return "south-america";
+        }
+
+        if (longitude >= 110 && latitude <= -10) {
+          return "oceania";
+        }
+
+        if (longitude >= 20 && longitude < 78 && latitude >= -10 && latitude <= 55) {
+          return "middle-east";
+        }
+
+        if (longitude >= 78 && longitude <= 180 && latitude >= -10) {
+          return "asia";
+        }
+
+        if (longitude >= -25 && longitude <= 60 && latitude >= -38 && latitude < 37) {
+          return "africa";
+        }
+
+        if (longitude >= -31 && longitude <= 60 && latitude >= 35) {
+          return "europe";
+        }
+
+        if (longitude < -30 && latitude >= -60 && latitude < 12) {
+          return "south-america";
+        }
+
+        if (longitude >= 110 || latitude < -10) {
+          return "oceania";
+        }
+
+        return "asia";
+      }
+
+      function toThreeLetterAcronym(name, fallback = "UNK") {
+        if (!name) {
+          return fallback;
+        }
+
+        const tokens = name
+          .toUpperCase()
+          .replace(/[^A-Z\s]/g, " ")
+          .split(/\s+/)
+          .filter(Boolean);
+
+        if (!tokens.length) {
+          return fallback;
+        }
+
+        if (tokens.length >= 3) {
+          return `${tokens[0][0]}${tokens[1][0]}${tokens[2][0]}`;
+        }
+
+        const compact = tokens.join("");
+        return (compact.slice(0, 3) || fallback).padEnd(3, compact[0] || "X");
+      }
+
+      async function tryLoadCountryNames() {
+        try {
+          const names = await loadFirstAvailableTsv([
+            "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.tsv",
+            "https://unpkg.com/world-atlas@2/countries-110m.tsv",
+          ]);
+
+          const normalizeIsoN3 = (value) => String(value ?? "").padStart(3, "0");
+
+          names.forEach((entry) => {
+            const isoN3 = normalizeIsoN3(entry.iso_n3);
+            countryNames.set(isoN3, entry.name || "");
+            countryCodes.set(isoN3, normalizeAlpha3(entry.iso_a3));
+          });
+        } catch (error) {
+          console.warn("Country names TSV could not be loaded. Continuing without labels.", error);
+        }
+      }
+
+      function toFeatureCollection(world) {
+        const countryObject = world.objects?.countries;
+        if (countryObject) {
+          return topojson.feature(world, countryObject);
+        }
+
+        const landObject = world.objects?.land;
+        if (landObject) {
+          const landFeature = topojson.feature(world, landObject);
+          return {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                id: "land",
+                properties: { name: "Land" },
+                geometry: landFeature.geometry,
+              },
+            ],
+          };
+        }
+
+        throw new Error("No supported land geometry found in world TopoJSON.");
+      }
+
+      (async () => {
+        const world = await loadFirstAvailableJson([
+          "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json",
+          "https://unpkg.com/world-atlas@2/countries-110m.json",
+        ]);
+
+        await tryLoadCountryNames();
+
+        countriesData = toFeatureCollection(world);
+        countriesData.features.forEach((feature) => {
+          const featureId = String(feature.id).padStart(3, "0");
+          const existingName = feature.properties?.name || "";
+          const knownName = countryNames.get(featureId) || existingName;
+          const mappedCode = normalizeAlpha3(countryCodes.get(featureId));
+          const existingCode =
+            normalizeAlpha3(feature.properties?.iso_a3) || normalizeAlpha3(feature.properties?.adm0_a3);
+          const code = mappedCode || existingCode || toThreeLetterAcronym(knownName);
+
+          feature.properties = {
+            ...feature.properties,
+            name: knownName || code,
+            code,
+            isUSA: code === "USA",
+            isCanada: code === "CAN",
+            isEurope: EUROPE_CODES.has(code),
+            continentGroup: detectContinentByCentroid(feature, code),
+          };
+        });
+
+        [primaryLayer, secondaryLayer].forEach((layer) => {
+          layer.overlayPath.datum(countriesData);
+          layer.labelsGroup
+            .selectAll("text")
+            .data(countriesData.features.filter((feature) => feature.properties.code))
+            .join("text")
+            .attr("class", "country-label")
+            .text((feature) => feature.properties.code);
+        });
+
+        applyStyle(styleIndex);
+        render();
+      })().catch((error) => {
+        console.error("Failed to load country shapes:", error);
+      });
+
+      const dragSensitivity = 0.25;
+      let dragState = null;
+
+      const drag = d3
+        .drag()
+        .filter((event) => !(event.touches && event.touches.length > 1))
+        .on("start", (event) => {
+          const rotate = projection.rotate();
+          const dragTarget = getDragTarget(event.x, event.y);
+          dragState = {
+            x: event.x,
+            y: event.y,
+            rotate:
+              dragTarget === "secondary" && isTwinModeActive() && oppositeMode === oppositeModes.INDEPENDENT
+                ? [...independentOppositeRotation]
+                : [...rotate],
+            target: dragTarget,
+          };
+        })
+        .on("drag", (event) => {
+          if (!dragState) {
+            return;
+          }
+
+          const start = dragState;
+          const dx = event.x - start.x;
+          const dy = event.y - start.y;
+
+          const nextRotate = [
+            start.rotate[0] + dx * dragSensitivity,
+            start.rotate[1] - dy * dragSensitivity,
+            start.rotate[2],
+          ];
+
+          nextRotate[1] = Math.max(-90, Math.min(90, nextRotate[1]));
+
+          if (
+            oppositeMode === oppositeModes.INDEPENDENT &&
+            (!isTwinModeActive() || start.target === "secondary")
+          ) {
+            independentOppositeRotation = nextRotate;
+          } else {
+            projection.rotate(nextRotate);
+          }
+
+          render();
+        })
+        .on("end", () => {
+          dragState = null;
+        });
+
+      svg.call(drag);
+
+      const zoom = d3
+        .zoom()
+        .scaleExtent([0.7, 5])
+        .filter((event) => event.type === "wheel")
+        .on("zoom", (event) => {
+          zoomLevel = event.transform.k;
+          resizeGlobe();
+        });
+
+      svg.call(zoom);
+
+      let pinchState = null;
+
+      svg.node().addEventListener(
+        "touchstart",
+        (event) => {
+          if (event.touches.length !== 2) {
+            return;
+          }
+
+          const [first, second] = event.touches;
+          const dx = first.clientX - second.clientX;
+          const dy = first.clientY - second.clientY;
+          pinchState = {
+            distance: Math.hypot(dx, dy),
+            startZoom: zoomLevel,
+          };
+        },
+        { passive: true }
+      );
+
+      svg.node().addEventListener(
+        "touchmove",
+        (event) => {
+          if (event.touches.length !== 2 || !pinchState) {
+            return;
+          }
+
+          const [first, second] = event.touches;
+          const dx = first.clientX - second.clientX;
+          const dy = first.clientY - second.clientY;
+          const nextDistance = Math.hypot(dx, dy);
+          const scaleChange = nextDistance / pinchState.distance;
+          zoomLevel = Math.max(0.7, Math.min(5, pinchState.startZoom * scaleChange));
+          resizeGlobe();
+          event.preventDefault();
+        },
+        { passive: false }
+      );
+
+      svg.node().addEventListener("touchend", () => {
+        pinchState = null;
+      });
+
+      styleButton.addEventListener("click", () => {
+        styleIndex = (styleIndex + 1) % styleVariants.length;
+        applyStyle(styleIndex);
+      });
+
+      labelsButton.addEventListener("click", () => {
+        if (labelMode === labelModes.OFF) {
+          labelMode = labelModes.CODES;
+          labelsButton.textContent = "Labels: 3-letter";
+          labelsButton.setAttribute("aria-pressed", "true");
+        } else if (labelMode === labelModes.CODES) {
+          labelMode = labelModes.FULL;
+          labelsButton.textContent = "Labels: Full";
+          labelsButton.setAttribute("aria-pressed", "true");
+        } else {
+          labelMode = labelModes.OFF;
+          labelsButton.textContent = "Labels: Off";
+          labelsButton.setAttribute("aria-pressed", "false");
+        }
+
+        render();
+      });
+
+      oppositeButton.addEventListener("click", () => {
+        if (oppositeMode === oppositeModes.OFF) {
+          oppositeMode = oppositeModes.ROTATE_180;
+          oppositeButton.textContent = "Opposite: 180";
+          oppositeButton.setAttribute("aria-pressed", "true");
+        } else if (oppositeMode === oppositeModes.ROTATE_180) {
+          oppositeMode = oppositeModes.ANTIPODE;
+          oppositeButton.textContent = "Opposite: Antipode";
+          oppositeButton.setAttribute("aria-pressed", "true");
+        } else if (oppositeMode === oppositeModes.ANTIPODE) {
+          oppositeMode = oppositeModes.INDEPENDENT;
+          independentOppositeRotation = [...projection.rotate()];
+          oppositeButton.textContent = "Opposite: Independent";
+          oppositeButton.setAttribute("aria-pressed", "true");
+        } else {
+          oppositeMode = oppositeModes.OFF;
+          oppositeButton.textContent = "Opposite: Off";
+          oppositeButton.setAttribute("aria-pressed", "false");
+        }
+
+        render();
+      });
+
+
+      twinButton.addEventListener("click", () => {
+        if (twinMode === twinModes.OFF) {
+          twinMode = twinModes.ON;
+        } else if (twinMode === twinModes.ON) {
+          twinMode = twinModes.POLE;
+        } else {
+          twinMode = twinModes.OFF;
+        }
+
+        twinButton.textContent = `Twin: ${
+          twinMode === twinModes.ON ? "On" : twinMode === twinModes.POLE ? "Pole" : "Off"
+        }`;
+        twinButton.setAttribute("aria-pressed", twinMode === twinModes.OFF ? "false" : "true");
+        svg.classed("twin-layout", isTwinModeActive());
+        resizeGlobe();
+      });
+
+      routesButton.addEventListener("click", () => {
+        if (routeMode === routeModes.OFF) {
+          routeMode = routeModes.MULTI;
+        } else if (routeMode === routeModes.MULTI) {
+          routeMode = routeModes.FEW;
+        } else {
+          routeMode = routeModes.OFF;
+        }
+
+        const isActive = routeMode !== routeModes.OFF;
+        routesButton.textContent = `Flight Routes: ${
+          routeMode === routeModes.MULTI ? "Multi" : routeMode === routeModes.FEW ? "Few" : "Off"
+        }`;
+        routesButton.setAttribute("aria-pressed", isActive ? "true" : "false");
+        render();
+      });
+
+      fillButton.addEventListener("click", () => {
+        isFillModeEnabled = !isFillModeEnabled;
+        fillButton.textContent = `Fill: ${isFillModeEnabled ? "On" : "Off"}`;
+        fillButton.setAttribute("aria-pressed", isFillModeEnabled ? "true" : "false");
+        render();
+      });
+
+      selectButton.addEventListener("click", () => {
+        isSelectPanelVisible = !isSelectPanelVisible;
+        selectButton.textContent = `Select Hide: ${isSelectPanelVisible ? "On" : "Off"}`;
+        selectButton.setAttribute("aria-pressed", isSelectPanelVisible ? "true" : "false");
+        selectPanel.hidden = !isSelectPanelVisible;
+      });
+
+      printButton.addEventListener("click", () => {
+        window.print();
+      });
+
+      controlsToggleButton.addEventListener("click", () => {
+        areControlsVisible = !areControlsVisible;
+        controlsContent.hidden = !areControlsVisible;
+        controlsToggleButton.textContent = areControlsVisible ? "Hide Buttons" : "Show Buttons";
+        controlsToggleButton.setAttribute("aria-pressed", areControlsVisible ? "false" : "true");
+      });
+
+      selectItems.forEach((item) => {
+        item.addEventListener("click", () => {
+          const group = item.dataset.group;
+          visibilityByGroup[group] = !visibilityByGroup[group];
+          item.setAttribute("aria-pressed", visibilityByGroup[group] ? "true" : "false");
+          updateSelectToggleAllButton();
+          render();
+        });
+      });
+
+      selectToggleAllButton.addEventListener("click", () => {
+        const hasHiddenGroup = Object.values(visibilityByGroup).some((isVisible) => !isVisible);
+        setAllVisibility(hasHiddenGroup);
+        render();
+      });
+
+      applyStyle(styleIndex);
+      updateSelectToggleAllButton();
+      resizeGlobe();
+      window.addEventListener("resize", resizeGlobe);
+    </script>
+  </body>
+</html>
